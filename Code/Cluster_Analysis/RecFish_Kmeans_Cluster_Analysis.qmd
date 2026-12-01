@@ -99,42 +99,19 @@ tibble(
 # 2. Compare cluster solutions
 
 ```{r}
-# Keep columns with at least one valid value and more than one distinct response.
-usable_vars <- selected_vars[
-  vapply(cluster_data[selected_vars],
-         function(x) any(!is.na(x)) && n_distinct(x, na.rm = TRUE) > 1,
-         logical(1))
+# Keep only cluster counts that are possible for the available respondents.
+k_candidates <- k_candidates[
+  k_candidates >= 2 & k_candidates < nrow(x_scaled)
 ]
 
-if (length(usable_vars) < 2) {
-  stop("Select at least two columns with numeric, non-missing, varying responses.")
+if (length(k_candidates) == 0) {
+  stop("There are too few respondents to fit the requested cluster counts.")
 }
 
-# Keep the respondent identifier and usable response columns.
-cluster_data <- cluster_data |>
-  select(source_row, all_of(usable_vars))
+# Calculate distances for silhouette and Calinski-Harabasz calculations.
+distance_matrix <- dist(x_scaled)
 
-# Exclude respondents with a missing response in any selected variable.
-cluster_data <- cluster_data |>
-  tidyr::drop_na(all_of(usable_vars))
-
-# Check that at least two variables still vary among complete-case respondents.
-usable_vars <- usable_vars[
-  vapply(cluster_data[usable_vars],
-         function(x) n_distinct(x) > 1,
-         logical(1))
-]
-
-if (length(usable_vars) < 2) {
-  stop("Fewer than two selected variables vary among respondents with complete responses.")
-}
-
-cluster_data <- cluster_data |>
-  select(source_row, all_of(usable_vars))
-
-# Standardize the responses so columns with larger scales do not dominate.
-x_scaled <- scale(cluster_data |> select(all_of(usable_vars)))
-# Fit each candidate solution and calculate its average silhouette width and CH index.
+# Fit each candidate solution and calculate its evaluation metrics.
 cluster_fits <- lapply(k_candidates, function(k) {
   fit <- kmeans(x_scaled, centers = k, nstart = 25, iter.max = 100)
   sil <- cluster::silhouette(fit$cluster, distance_matrix)
@@ -154,9 +131,15 @@ cluster_fits <- lapply(k_candidates, function(k) {
 # Summarize the separation and within-cluster variation for each solution.
 selection_metrics <- tibble(
   clusters = vapply(cluster_fits, function(x) x$k, integer(1)),
-  average_silhouette = vapply(cluster_fits, function(x) x$avg_silhouette, numeric(1)),
-  calinski_harabasz = vapply(cluster_fits, function(x) x$ch_index, numeric(1)),
-  total_withinss = vapply(cluster_fits, function(x) x$fit$tot.withinss, numeric(1))
+  average_silhouette = vapply(
+    cluster_fits, function(x) x$avg_silhouette, numeric(1)
+  ),
+  calinski_harabasz = vapply(
+    cluster_fits, function(x) x$ch_index, numeric(1)
+  ),
+  total_withinss = vapply(
+    cluster_fits, function(x) x$fit$tot.withinss, numeric(1)
+  )
 ) |>
   arrange(desc(average_silhouette))
 
@@ -196,7 +179,7 @@ make_cluster_outputs <- function(k) {
         all_of(usable_vars),
         list(
           mean = ~ mean(.x, na.rm = TRUE),
-          standard_error = ~ sd(.x, na.rm = TRUE) /
+          SE = ~ sd(.x, na.rm = TRUE) /
             sqrt(sum(!is.na(.x)))
         ),
         .names = "{.col}_{.fn}"
@@ -226,49 +209,6 @@ cluster_profiles_k4
 cluster_profiles_k5
 ```
 
-```{r}
-# Pull the 4-cluster solution from the fits calculated in section 2.
-fit_k4 <- cluster_fits[[which(k_candidates == 4)]]$fit
-
-# Add each respondent's assigned cluster to the selected response data.
-cluster_assignments_k4 <- cluster_data |>
-  mutate(cluster = factor(fit_k4$cluster))
-
-# Calculate each cluster's size and mean responses on the original scales.
-cluster_profiles_k4 <- cluster_assignments_k4 |>
-  group_by(cluster) |>
-  summarise(
-    respondents = n(),
-    across(all_of(usable_vars), mean),
-    .groups = "drop"
-  ) |>
-  mutate(percent_of_sample = respondents / sum(respondents) * 100)
-
-# Show cluster sizes, percentages, and mean responses.
-cluster_profiles_k4
-```
-
-```{r}
-# Pull the 5-cluster solution from the fits calculated in section 2.
-fit_k5 <- cluster_fits[[which(k_candidates == 5)]]$fit
-
-# Add each respondent's assigned cluster to the selected response data.
-cluster_assignments_k5 <- cluster_data |>
-  mutate(cluster = factor(fit_k5$cluster))
-
-# Calculate each cluster's size and mean responses on the original scales.
-cluster_profiles_k5 <- cluster_assignments_k5 |>
-  group_by(cluster) |>
-  summarise(
-    respondents = n(),
-    across(all_of(usable_vars), mean),
-    .groups = "drop"
-  ) |>
-  mutate(percent_of_sample = respondents / sum(respondents) * 100)
-
-# Show cluster sizes, percentages, and mean responses.
-cluster_profiles_k5
-```
 
 ```{r}
 # Export cluster profiles to an excel sheet
