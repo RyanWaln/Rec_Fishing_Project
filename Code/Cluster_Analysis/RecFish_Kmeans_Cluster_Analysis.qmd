@@ -38,7 +38,7 @@ library(fpc)
 data_file <- readxl::read_xlsx(
   "C:/FILES/CSIRO_Internship/Rec_Fishing_Project/Data/SELTMP-2025-GBR-surveydataset_v1-0_RecFishingCLUSTERS_RyanW-Nov-3-2026.xlsx")
 # Choose variables based on their response-column names from the Raw_Data sheet.
-selected_vars <- c("MPA_zoning","seasonal_fish_closures", "enforcement_surveillance", "responsible_recreation")
+selected_vars <- c("understand_managment","benefit_managment", "distributed_costs")
 
 # Set the number of clusters to compare.
 k_candidates <- 3:5
@@ -58,7 +58,7 @@ fisher_data <- raw_data |>
   filter(Are_you_a_Rec_Fisher == 1) |>
   mutate(source_row = row_number())
 
-# Convert all selected variables to numbers;(non-numeric entries become missing).
+# Convert all selected variables to numbers (non-numeric entries become missing).
 cluster_data <- fisher_data |>
   select(source_row, all_of(selected_vars)) |>
   mutate(across(all_of(selected_vars),
@@ -80,21 +80,37 @@ if (length(usable_vars) < 2) {
 cluster_data <- cluster_data |>
   select(source_row, all_of(usable_vars))
 
-# Fill missing responses with the column median to retain respondents.
+# Record how many fishers there are before removing incomplete responses.
+n_before <- nrow(cluster_data)
+
+# Remove respondents with a missing value in any usable variable (no imputation).
+# K-means cannot handle missing values, so only complete responses are clustered.
 cluster_data <- cluster_data |>
-  mutate(across(all_of(usable_vars),
-                ~ replace(.x, is.na(.x), median(.x, na.rm = TRUE))))
+  filter(if_all(all_of(usable_vars), ~ !is.na(.x)))
+
+# Re-check that each variable still varies after removing incomplete respondents.
+still_varying <- vapply(cluster_data[usable_vars],
+                        function(x) n_distinct(x) > 1,
+                        logical(1))
+if (sum(still_varying) < 2) {
+  stop("Fewer than two variables still vary after removing respondents with missing responses.")
+}
+usable_vars <- usable_vars[still_varying]
+cluster_data <- cluster_data |> select(source_row, all_of(usable_vars))
 
 # Standardize the responses so columns with larger scales do not dominate.
 x_scaled <- scale(cluster_data |> select(all_of(usable_vars)))
 
 # Report the number of respondents and variables used.
 tibble(
-  respondents = nrow(x_scaled),
+  fishers_before_removal = n_before,
+  respondents_used = nrow(x_scaled),
+  respondents_removed = n_before - nrow(x_scaled),
   variables = ncol(x_scaled),
   selected_variables = paste(usable_vars, collapse = ", ")
 )
 ```
+
 
 # 2. Compare cluster solutions
 
@@ -179,8 +195,7 @@ make_cluster_outputs <- function(k) {
         all_of(usable_vars),
         list(
           mean = ~ mean(.x, na.rm = TRUE),
-          SE = ~ sd(.x, na.rm = TRUE) /
-            sqrt(sum(!is.na(.x)))
+          SE = ~ sd(.x, na.rm = TRUE) / sqrt(sum(!is.na(.x)))
         ),
         .names = "{.col}_{.fn}"
       ),
@@ -191,37 +206,87 @@ make_cluster_outputs <- function(k) {
   list(assignments = assignments, profiles = profiles)
 }
 
-# Build the 3-, 4-, and 5-cluster assignments and profiles.
-outputs <- lapply(c(3, 4, 5), make_cluster_outputs)
+# Build outputs only for the cluster counts that were successfully fitted.
+outputs <- setNames(
+  lapply(k_candidates, make_cluster_outputs),
+  as.character(k_candidates)
+)
 
-cluster_assignments_k3 <- outputs[[1]]$assignments
-cluster_profiles_k3 <- outputs[[1]]$profiles
-
-cluster_assignments_k4 <- outputs[[2]]$assignments
-cluster_profiles_k4 <- outputs[[2]]$profiles
-
-cluster_assignments_k5 <- outputs[[3]]$assignments
-cluster_profiles_k5 <- outputs[[3]]$profiles
-
-# Display the profiles.
-cluster_profiles_k3
-cluster_profiles_k4
-cluster_profiles_k5
+# Display profiles.
+for (k in k_candidates) {
+  print(outputs[[as.character(k)]]$profiles)
+}
 ```
 
+# 4. Plot cluster metrics
 
 ```{r}
-# Export cluster profiles to an excel sheet
-writexl::write_xlsx(
-  list(
-    "3 clusters" = cluster_profiles_k3,
-    "4 clusters" = cluster_profiles_k4,
-    "5 clusters" = cluster_profiles_k5
-  ),
-  path = here::here("Cluster_Profiles.xlsx")
-)
+# Reshape the profile means and SEs into a format suitable for plotting.
+profile_long <- bind_rows(lapply(k_candidates, function(k) {
+  outputs[[as.character(k)]]$profiles |>
+    mutate(solution = paste(k, "clusters"))
+})) |>
+  pivot_longer(
+    cols = matches("_(mean|SE)$"),
+    names_to = c("variable", ".value"),
+    names_pattern = "^(.*)_(mean|SE)$"
+  ) |>
+  mutate(
+    cluster_legend = paste0(
+      "Cluster ", cluster, " (",
+      scales::number(percent_of_sample, accuracy = 0.1), "%)"
+    )
+  )
+
+respondents_used <- nrow(x_scaled)
+
+# Create a mean-response profile chart for each cluster solution.
+# Bar height is the mean response; error bars show +/- 1 SE.
+profile_plots <- setNames(lapply(k_candidates, function(k) {
+  plot_data <- profile_long |>
+    filter(solution == paste(k, "clusters"))
+
+  ggplot(
+    plot_data,
+    aes(x = variable, y = mean, fill = cluster_legend)
+  ) +
+    geom_col(
+      position = position_dodge(width = 0.8),
+      width = 0.7
+    ) +
+    geom_errorbar(
+      aes(ymin = mean - SE, ymax = mean + SE),
+      position = position_dodge(width = 0.8),
+      width = 0.2
+    ) +
+    scale_y_continuous(breaks = 0:10) +
+    coord_cartesian(ylim = c(1, 10)) +
+    guides(
+      fill = guide_legend(nrow = 2, byrow = TRUE)
+    ) +
+    labs(
+      title = paste0(
+        k, "-cluster profile (n = ",
+        respondents_used, ")"
+      ),
+      x = "Response variable",
+      y = "Mean response (± SE)",
+      fill = "Cluster (% of sample)"
+    ) +
+    theme_minimal(base_size = 12) +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      legend.position = "bottom"
+    )
+}), as.character(k_candidates))
+
+# Print one profile chart for each fitted cluster solution.
+for (k in k_candidates) {
+  print(profile_plots[[as.character(k)]])
+}
 ```
 
+# 5. Plot clustering
 ```{r, fig.width=12, fig.height=4.5}
 # Project the standardized data onto its first two principal components.
 pca <- prcomp(x_scaled)
