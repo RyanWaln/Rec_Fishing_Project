@@ -38,7 +38,7 @@ library(fpc)
 data_file <- readxl::read_xlsx(
   "C:/FILES/CSIRO_Internship/Rec_Fishing_Project/Data/SELTMP-2025-GBR-surveydataset_v1-0_RecFishingCLUSTERS_RyanW-Nov-3-2026.xlsx")
 # Choose variables based on their response-column names from the Raw_Data sheet.
-selected_vars <- c("report_suspicious","responsible_fishing", "EotR_app")
+selected_vars <- c("MPA_zoning","seasonal_fish_closures", "enforcement_surveillance", "responsible_recreation")
 
 # Set the number of clusters to compare.
 k_candidates <- 3:5
