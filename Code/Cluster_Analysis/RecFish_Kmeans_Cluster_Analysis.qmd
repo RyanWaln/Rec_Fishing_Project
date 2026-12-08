@@ -38,7 +38,9 @@ library(fpc)
 data_file <- readxl::read_xlsx(
   "C:/FILES/CSIRO_Internship/Rec_Fishing_Project/Data/SELTMP-2025-GBR-surveydataset_v1-0_RecFishingCLUSTERS_RyanW-Nov-3-2026.xlsx")
 # Choose variables based on their response-column names from the Raw_Data sheet.
-selected_vars <- c("understand_managment","benefit_managment", "distributed_costs")
+selected_vars <- c("report_suspicious","responsible_fishing", "EotR_app")
+
+#"understand_managment","benefit_managment", "distributed_costs"
 
 # Set the number of clusters to compare.
 k_candidates <- 3:5
@@ -110,7 +112,6 @@ tibble(
   selected_variables = paste(usable_vars, collapse = ", ")
 )
 ```
-
 
 # 2. Compare cluster solutions
 
@@ -260,7 +261,9 @@ profile_plots <- setNames(lapply(k_candidates, function(k) {
       width = 0.2
     ) +
     scale_y_continuous(breaks = 0:10) +
-    coord_cartesian(ylim = c(1, 10)) +
+    
+    # Adjust ylim below according to ranking scale of questions (1-5 vs 1-10)
+    coord_cartesian(ylim = c(1, 5)) +
     guides(
       fill = guide_legend(nrow = 2, byrow = TRUE)
     ) +
@@ -287,6 +290,7 @@ for (k in k_candidates) {
 ```
 
 # 5. Plot clustering
+
 ```{r, fig.width=12, fig.height=4.5}
 # Project the standardized data onto its first two principal components.
 pca <- prcomp(x_scaled)
