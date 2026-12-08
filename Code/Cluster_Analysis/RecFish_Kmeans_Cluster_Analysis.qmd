@@ -38,7 +38,7 @@ library(fpc)
 data_file <- readxl::read_xlsx(
   "C:/FILES/CSIRO_Internship/Rec_Fishing_Project/Data/SELTMP-2025-GBR-surveydataset_v1-0_RecFishingCLUSTERS_RyanW-Nov-3-2026.xlsx")
 # Choose variables based on their response-column names from the Raw_Data sheet.
-selected_vars <- c("report_suspicious","responsible_fishing", "EotR_app")
+selected_vars <- c("MPA_zoning","seasonal_fish_closures", "enforcement_surveillance", "responsible_recreation")
 
 #"understand_managment","benefit_managment", "distributed_costs"
 
@@ -222,20 +222,53 @@ for (k in k_candidates) {
 # 4. Plot cluster metrics
 
 ```{r}
+# Add one entry for every value in k_candidates.
+# Within each entry, names ("1", "2", ...) are cluster IDs.
+cluster_names <- list(
+  "3" = c("1" = "High Support for all",
+          "2" = "Support for all", 
+          "3" = "Low support for all"),
+  "4" = c("1" = "High Support for all",
+          "2" = "Low support for all",
+          "3" = "Support all",
+          "4" = "Support enforcment & neutral on others"),
+  "5" = c("1" = "High Support for all",
+          "2" = "Support closures & neutral on others",
+          "3" = "Low support for all",
+          "4" = "Support enforcment & neutral on others", 
+          "5" = "Support for all")
+)
+
 # Reshape the profile means and SEs into a format suitable for plotting.
 profile_long <- bind_rows(lapply(k_candidates, function(k) {
-  outputs[[as.character(k)]]$profiles |>
-    mutate(solution = paste(k, "clusters"))
+  profiles <- outputs[[as.character(k)]]$profiles
+  names_for_k <- cluster_names[[as.character(k)]]
+
+  profiles |>
+    mutate(
+      solution = paste(k, "clusters"),
+      cluster_name = if (is.null(names_for_k)) {
+        paste("Cluster", cluster)
+      } else {
+        dplyr::coalesce(
+          unname(names_for_k[as.character(cluster)]),
+          paste("Cluster", cluster)
+        )
+      }
+    )
 })) |>
   pivot_longer(
     cols = matches("_(mean|SE)$"),
     names_to = c("variable", ".value"),
     names_pattern = "^(.*)_(mean|SE)$"
   ) |>
-  mutate(
-    cluster_legend = paste0(
-      "Cluster ", cluster, " (",
-      scales::number(percent_of_sample, accuracy = 0.1), "%)"
+    mutate(
+    cluster_legend = stringr::str_wrap(
+      paste0(
+        cluster_name, " (",
+        scales::number(percent_of_sample, accuracy = 0.1), "%)"
+      ),
+      width = 22
     )
   )
 
@@ -261,9 +294,9 @@ profile_plots <- setNames(lapply(k_candidates, function(k) {
       width = 0.2
     ) +
     scale_y_continuous(breaks = 0:10) +
-    
-    # Adjust ylim below according to ranking scale of questions (1-5 vs 1-10)
-    coord_cartesian(ylim = c(1, 5)) +
+
+    # Adjust ylim according to the ranking scale of the questions.
+    coord_cartesian(ylim = c(1, 10)) +
     guides(
       fill = guide_legend(nrow = 2, byrow = TRUE)
     ) +
@@ -272,7 +305,7 @@ profile_plots <- setNames(lapply(k_candidates, function(k) {
         k, "-cluster profile (n = ",
         respondents_used, ")"
       ),
-      x = "Response variable",
+      x = NULL,
       y = "Mean response (± SE)",
       fill = "Cluster (% of sample)"
     ) +
