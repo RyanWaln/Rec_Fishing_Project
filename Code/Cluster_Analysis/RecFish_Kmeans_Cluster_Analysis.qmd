@@ -38,9 +38,7 @@ library(fpc)
 data_file <- readxl::read_xlsx(
   "C:/FILES/CSIRO_Internship/Rec_Fishing_Project/Data/SELTMP-2025-GBR-surveydataset_v1-0_RecFishingCLUSTERS_RyanW-Nov-3-2026.xlsx")
 # Choose variables based on their response-column names from the Raw_Data sheet.
-selected_vars <- c("MPA_zoning","seasonal_fish_closures", "enforcement_surveillance", "responsible_recreation")
-
-#"understand_managment","benefit_managment", "distributed_costs"
+selected_vars <- c("understand_managment","benefit_managment", "pride_managment")
 
 # Set the number of clusters to compare.
 k_candidates <- 3:5
@@ -225,18 +223,18 @@ for (k in k_candidates) {
 # Add one entry for every value in k_candidates.
 # Within each entry, names ("1", "2", ...) are cluster IDs.
 cluster_names <- list(
-  "3" = c("1" = "High Support for all",
-          "2" = "Support for all", 
-          "3" = "Low support for all"),
-  "4" = c("1" = "High Support for all",
-          "2" = "Low support for all",
-          "3" = "Support all",
-          "4" = "Support enforcment & neutral on others"),
-  "5" = c("1" = "High Support for all",
-          "2" = "Support closures & neutral on others",
-          "3" = "Low support for all",
-          "4" = "Support enforcment & neutral on others", 
-          "5" = "Support for all")
+  "3" = c("1" = "High Understanding, Low Others",
+          "2" = "Mid for all", 
+          "3" = "High for all"),
+  "4" = c("1" = "High Understanding, Low Others",
+          "2" = "Mid for all",
+          "3" = "Low for all",
+          "4" = "High for all"),
+  "5" = c("1" = "Mid Understanding, High Others",
+          "2" = "High Understanding, Low Others",
+          "3" = "Mid Benefit, High Others",
+          "4" = "High for all", 
+          "5" = "Low for all")
 )
 
 # Reshape the profile means and SEs into a format suitable for plotting.
